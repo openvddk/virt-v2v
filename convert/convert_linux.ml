@@ -1416,12 +1416,38 @@ let convert (g : G.guestfs) source inspect i_firmware _ keep_serial_console _ =
                  * at UEFI fallback path for simplicity
                  *)
                 if String.find shim (sprintf "/boot/efi/EFI/%s/shim" distro) >= 0 then
+                  (* The script runs as root, and the guest may have no
+                   * sudo.  efibootmgr is only recommended by grub on
+                   * Debian, and without -d/-p it uses /dev/sda partition 1,
+                   * so the disk and partition are taken from the mounted
+                   * ESP (the test -d triggers an automount).  The temp
+                   * loader is removed only once the boot entry exists,
+                   * otherwise the guest would not boot again.
+                   *)
                   let fix_script =
                     sprintf
                       "#!/bin/bash\n\
-                       sudo efibootmgr -c -L %s \
-                         -l \\\\EFI\\\\%s\\\\shim%s.efi\n\
-                       rm -rf %s"
+                       keep='keeping the removable-media loader %s'\n\
+                       if ! command -v efibootmgr >/dev/null; then\n\
+                       echo \"efibootmgr not available, $keep\"\n\
+                       exit 0\n\
+                       fi\n\
+                       test -d /boot/efi/EFI\n\
+                       esp=$(awk '$2 == \"/boot/efi\" { dev = $1 } END { print dev }' /proc/mounts)\n\
+                       name=$(basename \"$(readlink -f \"$esp\")\")\n\
+                       if ! test -f \"/sys/class/block/$name/partition\"; then\n\
+                       echo \"ESP partition not found, $keep\"\n\
+                       exit 0\n\
+                       fi\n\
+                       disk=/dev/$(basename \"$(readlink -f \"/sys/class/block/$name/..\")\")\n\
+                       part=$(cat \"/sys/class/block/$name/partition\")\n\
+                       if efibootmgr -c -d \"$disk\" -p \"$part\" -L %s \
+                         -l \\\\EFI\\\\%s\\\\shim%s.efi; then\n\
+                       rm -rf %s\n\
+                       else\n\
+                       echo \"efibootmgr failed, $keep\"\n\
+                       fi"
+                      uefi_fallback_path
                       distro distro arch_suffix uefi_fallback_path in
                   Firstboot.add_firstboot_script
                     g inspect.i_root "fix uefi boot" fix_script
