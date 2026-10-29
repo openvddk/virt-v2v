@@ -421,20 +421,28 @@ let convert (g : G.guestfs) source inspect i_firmware
                      \n\
                      if \"%REBOOT_PENDING%\"==\"1\" (\n\
                      echo A reboot is pending.\n\
+                     echo No drivers were installed by pnputil on this attempt.\n\
                      exit /b 249\n\
                      ) else (\n\
                      echo No pending reboot detected.\n\
                      )\n\
                      \n\
+                     set FAILED=\n\
                      for %%f in (\"%inf_dir%*.inf\") do (\n\
                      echo Installing: %%~nxf.\n\
                      %systemroot%\\Sysnative\\PnPutil -i -a \"%%f\"\n\
                      if !errorlevel! neq 0 if !errorlevel! neq 259 (\n\
-                     echo Failed to install %%~nxf.\n\
-                     exit /b 249\n\
+                     echo Failed to install %%~nxf ^(pnputil exit code !errorlevel!^).\n\
+                     set FAILED=!FAILED! %%~nxf\n\
                      ) else (\n\
                      echo Successfully installed %%~nxf.\n\
                      )\n\
+                     )\n\
+                     if defined FAILED (\n\
+                     echo The following drivers could not be installed:!FAILED!\n\
+                     echo The guest has already booted from its virtio disk, so a driver that\n\
+                     echo fails deterministically must not block the remaining firstboot scripts.\n\
+                     exit /b 0\n\
                      )\n\
                      echo All drivers installed successfully.\n\
                      exit /b 0\n\
