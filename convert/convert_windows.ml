@@ -401,19 +401,26 @@ let convert (g : G.guestfs) source inspect i_firmware
                      echo Installing drivers from %inf_dir%\n\
                      set REBOOT_PENDING=0\n\
                      \n\
-                     reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired\"\n\
+                     rem The first-boot service that runs this script is a 32-bit program, so\n\
+                     rem on 64-bit Windows a plain \"reg query HKLM\\SOFTWARE\\...\" would read\n\
+                     rem WOW6432Node and never see the keys below.  Use the 64-bit reg.exe\n\
+                     rem when there is one, as for PnPutil.\n\
+                     set REG=reg\n\
+                     if exist %systemroot%\\Sysnative\\reg.exe set REG=%systemroot%\\Sysnative\\reg.exe\n\
+                     \n\
+                     %REG% query \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired\"\n\
                      if %errorlevel%==0 (\n\
                      echo Windows Update: Reboot required.\n\
                      set REBOOT_PENDING=1\n\
                      )\n\
                      \n\
-                     reg query \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending\"\n\
+                     %REG% query \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending\"\n\
                      if %errorlevel%==0 (\n\
                      echo CBS: Reboot required.\n\
                      set REBOOT_PENDING=1\n\
                      )\n\
                      \n\
-                     reg query \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\" /v PendingFileRenameOperations\n\
+                     %REG% query \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\" /v PendingFileRenameOperations\n\
                      if %errorlevel%==0 (\n\
                      echo Session Manager: Reboot required.\n\
                      set REBOOT_PENDING=1\n\
