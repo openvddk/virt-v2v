@@ -434,16 +434,52 @@ let convert (g : G.guestfs) source inspect i_firmware
                      echo No pending reboot detected.\n\
                      )\n\
                      \n\
+                     rem A driver that fails with 0xE0000223 (-536870365, \"The Plug and Play\n\
+                     rem service is not available\") failed only because Plug and Play was busy,\n\
+                     rem for example with devices that Windows itself was still installing in\n\
+                     rem the first boot.  Such drivers are tried once more after the next\n\
+                     rem reboot; their names are kept in a file next to this script.\n\
+                     set PNP_BUSY=-536870365\n\
+                     set RETRY_LIST=%~dp0pnputil-pnp-busy.txt\n\
                      set FAILED=\n\
+                     set BUSY=\n\
+                     if exist \"%RETRY_LIST%\" (\n\
+                     echo Second attempt for the drivers that failed because the Plug and Play service was busy.\n\
+                     for /f \"usebackq delims=\" %%n in (\"%RETRY_LIST%\") do (\n\
+                     echo Installing again: %%n.\n\
+                     %systemroot%\\Sysnative\\PnPutil -i -a \"%inf_dir%%%n\"\n\
+                     set RC=!errorlevel!\n\
+                     if !RC! neq 0 if !RC! neq 259 (\n\
+                     echo Failed to install %%n ^(pnputil exit code !RC!^).\n\
+                     set FAILED=!FAILED! %%n\n\
+                     ) else (\n\
+                     echo Successfully installed %%n.\n\
+                     )\n\
+                     )\n\
+                     del \"%RETRY_LIST%\"\n\
+                     ) else (\n\
                      for %%f in (\"%inf_dir%*.inf\") do (\n\
                      echo Installing: %%~nxf.\n\
                      %systemroot%\\Sysnative\\PnPutil -i -a \"%%f\"\n\
-                     if !errorlevel! neq 0 if !errorlevel! neq 259 (\n\
-                     echo Failed to install %%~nxf ^(pnputil exit code !errorlevel!^).\n\
+                     set RC=!errorlevel!\n\
+                     if !RC! neq 0 if !RC! neq 259 (\n\
+                     echo Failed to install %%~nxf ^(pnputil exit code !RC!^).\n\
+                     if \"!RC!\"==\"%PNP_BUSY%\" (\n\
+                     set BUSY=!BUSY! %%~nxf\n\
+                     echo %%~nxf>>\"%RETRY_LIST%\"\n\
+                     ) else (\n\
                      set FAILED=!FAILED! %%~nxf\n\
+                     )\n\
                      ) else (\n\
                      echo Successfully installed %%~nxf.\n\
                      )\n\
+                     )\n\
+                     )\n\
+                     if defined BUSY (\n\
+                     echo The Plug and Play service was busy for:!BUSY!\n\
+                     if defined FAILED echo The following drivers could not be installed:!FAILED!\n\
+                     echo The drivers for which Plug and Play was busy will be tried once more after the next reboot.\n\
+                     exit /b 249\n\
                      )\n\
                      if defined FAILED (\n\
                      echo The following drivers could not be installed:!FAILED!\n\
